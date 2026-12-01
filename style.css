@@ -1,33 +1,36 @@
 /* ---------- Colours and fonts ---------- */
+/* Dark blue and sunflower gold, chosen to stay easy to read */
 :root {
-  --bg: #fdf8e7;
-  --surface: #fffcf0;
-  --ink: #2d2920;
-  --ink-muted: #73694f;
-  --line: #ece1bb;
-  --yellow: #f7dd7c;
+  --bg: #fffaf0;
+  --surface: #ffffff;
+  --ink: #14336f;
+  --ink-muted: #465a80;
+  --line: #efe3c4;
+  --yellow: #f2b630;
   --yellow-soft: #fcefbd;
-  --honey: #a77a0c;
-  --on-yellow: #2d2920;
-  --mark: var(--yellow);
+  --honey: #1f4c96;
+  --on-yellow: #14336f;
+  --mark: #f7d36b;
 
-  --font-sans: "Geist", system-ui, sans-serif;
-  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "Libre Baskerville", Georgia, serif;
+  --font-serif: "Gloock", Georgia, serif;
+  --font-script: "Parisienne", cursive;
+  --font-ui: "Geist", system-ui, sans-serif;
 }
 
 /* After sunset in the scene, the page below becomes a firefly-lit field.
    scene.js sets data-sky on <html>. */
 :root[data-sky="night"] {
-  --bg: #0f1712;
-  --surface: #16211a;
-  --ink: #e8ecd8;
-  --ink-muted: #a3b49d;
-  --line: #26372b;
-  --yellow: #ffd65c;
-  --yellow-soft: #26361f;
-  --honey: #ffd65c;
-  --on-yellow: #1a1a10;
-  --mark: rgba(255, 214, 92, 0.35);
+  --bg: #0d1424;
+  --surface: #141d31;
+  --ink: #eef2fb;
+  --ink-muted: #a9b6cf;
+  --line: #25314a;
+  --yellow: #ffd24d;
+  --yellow-soft: #1d2840;
+  --honey: #ffd24d;
+  --on-yellow: #14213d;
+  --mark: rgba(255, 210, 77, 0.35);
   color-scheme: dark;
 }
 
@@ -73,7 +76,7 @@ main > section {
   overflow: hidden;
   background: #86c4f2;
   color: var(--hero-ink, var(--ink));
-  text-shadow: 0 1px 12px var(--hero-shadow, transparent);
+  text-shadow: var(--hero-shadow, none);
 }
 
 .scene {
@@ -98,17 +101,64 @@ main > section {
   box-shadow: 0 0 0 4px var(--yellow-soft);
 }
 
+/* "Zehra" in Gloock and "Sinanović" in flowing Parisienne, side by side */
 .hero-name {
   margin: 0;
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(3.25rem, 11vw, 6rem);
-  line-height: 1;
-  letter-spacing: -0.02em;
+  font-size: clamp(3rem, 9.5vw, 5.5rem);
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+.hero-name .first,
+.hero-name em {
+  display: inline-block;
 }
 
 .hero-name em {
+  margin-left: 0.15em;
   color: var(--hero-accent, var(--honey));
+  font-family: var(--font-script);
+  font-style: normal;
+  font-size: 1.22em;
+  letter-spacing: 0;
+  /* Parisienne only comes thin, so a ring of tiny copies makes it a little bolder */
+  text-shadow:
+    0.011em 0 0 currentColor, -0.011em 0 0 currentColor, 0 0.011em 0 currentColor, 0 -0.011em 0 currentColor,
+    0.008em 0.008em 0 currentColor, -0.008em -0.008em 0 currentColor, 0.008em -0.008em 0 currentColor, -0.008em 0.008em 0 currentColor,
+    var(--hero-shadow, 0 0 0 transparent);
+}
+
+/* The words drift gently up and down, each at its own pace, like they float above the field */
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.07em); }
+}
+
+@keyframes float-line {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.25em); }
+}
+
+.hero-name .first {
+  animation: float 6.4s ease-in-out infinite;
+}
+
+.hero-name em {
+  animation: float 7.4s ease-in-out -2.2s infinite;
+}
+
+.hero-line {
+  animation: float-line 8.4s ease-in-out -4s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-name .first,
+  .hero-name em,
+  .hero-line {
+    animation: none;
+  }
 }
 
 .hero-line {
@@ -142,7 +192,7 @@ main > section {
   background: rgba(24, 30, 18, 0.45);
   backdrop-filter: blur(8px);
   color: #fdf8e7;
-  font: 500 0.8rem/1.2 var(--font-sans);
+  font: 500 0.8rem/1.2 var(--font-ui);
   cursor: pointer;
   transition: background 0.2s ease;
 }
@@ -214,7 +264,7 @@ main > section {
   border-radius: 0.55rem;
   background: transparent;
   color: #fdf8e7;
-  font: 0.85rem var(--font-sans);
+  font: 0.85rem var(--font-ui);
   text-align: left;
   cursor: pointer;
 }
@@ -246,7 +296,7 @@ main > section {
   background: rgba(24, 30, 18, 0.6);
   backdrop-filter: blur(8px);
   color: #fdf8e7;
-  font: italic 1.1rem/1.3 var(--font-serif);
+  font: italic 1rem/1.4 var(--font-sans);
   text-align: center;
   text-shadow: none;
   opacity: 0;
@@ -281,11 +331,10 @@ main > section {
 }
 
 .section-title {
-  margin: 0 0 1.5rem;
-  font-family: var(--font-serif);
-  font-style: italic;
+  margin: 0 0 1.25rem;
+  font-family: var(--font-script);
   font-weight: 400;
-  font-size: 2.25rem;
+  font-size: 3rem;
   line-height: 1.1;
 }
 
@@ -304,10 +353,9 @@ main > section {
   padding: 0.6rem 1rem;
   border-radius: 1.25rem;
   background: var(--yellow-soft);
-  font-family: var(--font-serif);
   font-style: italic;
-  font-size: 1.2rem;
-  line-height: 1.4;
+  font-size: 1rem;
+  line-height: 1.6;
 }
 
 .fun-line::before {
