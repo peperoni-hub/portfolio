@@ -72,8 +72,9 @@
     speck: '#3f7527', speckLight: '#a3cf6c',
   };
   const FLOWER = {
-    y: '#ffd43b', Y: '#f4a91c', b: '#7b4a1f', B: '#4d2b10', stem: '#4c8a2c', leaf: '#69a93b',
+    y: '#ffd43b', Y: '#f4a91c', y2: '#ffe788', b: '#7b4a1f', B: '#4d2b10', b2: '#94612e', stem: '#4c8a2c', leaf: '#69a93b',
   };
+  const GRASS = ['#3d7a25', '#4f8f2f', '#64a63b', '#7fbd4b', '#9ad35f'];
   const COLORS = {
     k: '#2b1d17', w: '#f7ecdc', s: '#e3cfb6', o: '#e08238', O: '#b35e26', b: '#7d5a48', B: '#5e4235',
     p: '#f2a3a3', g: '#2f5c9e', m: '#fff4dc', M: '#f1dfbd', a: '#ff8fb1',
@@ -101,28 +102,11 @@
   }
 
   // ----- Sprites ('.' is see-through, other letters are COLORS keys) -----
-  // Her bowl of warm milk: pink on top, a white cat face underneath
-  const BOWL = [
-    '.rrrrrrrrrrr.',
-    'rQmmmmmmmmmQr',
-    'rqMmmmmmmmMqr',
-    'rqqxqqqqqxqqr',
-    '.rxxxqqqxxxr.',
-    '.rxxrxxxrxxr.',
-    '..rqxxrxxqr..',
-    '...rrrrrrr...',
-  ];
-  const LITTLE_HEART = ['a.a', 'aaa', '.a.'];
   const WINGS_OPEN = ['ee...ee', 'eieveie', 'eiiviie', '.eivie.', '..e.e..'];
   const WINGS_SHUT = ['.e...e.', '.eivie.', '..eve..', '...v...', '.......'];
   const BANG = ['k', 'k', 'k', '.', 'k'];
   const ZED = ['wwwww', '...w.', '..w..', '.w...', 'wwwww'];
   const HEART = ['aa.aa', 'aaaaa', '.aaa.', '..a..'];
-  const HEADS = {
-    1: ['.y.', 'yby', '.y.'],
-    2: ['.yYy.', 'yybyy', 'YbBbY', 'yybyy', '.yYy.'],
-    3: ['..yYy..', '.yyyyy.', 'yYbbbYy', 'yybBbyy', 'yYbbbYy', '.yyyyy.', '..yYy..'],
-  };
   function sprite(rows, x, y, flip = false, swap = null, lift = 0.6) {
     const w = rows[0].length;
     for (let j = 0; j < rows.length; j++) {
@@ -136,56 +120,75 @@
   }
 
   // ----- The world: sizes, layout and cached layers -----
-  // baseY is the ground line the cat lies on, partway down the field
-  // The canvas has FINE x FINE real pixels per scene pixel, so the cat can be drawn in more detail
+  // The cat and butterfly move in scene units (W x H; baseY is the ground
+  // line she lies on). The canvas is FINE times bigger, and the scenery
+  // (sky, field, sunflowers, grass) is painted at that finer detail, in
+  // canvas pixels (CW x CH).
   const FINE = 2;
-  let W = 0, H = 0, PX = 4, horizon = 0, baseY = 0, homeX = 0, frontRow = 0;
-  let stars = [], clouds = [], rows = [], specks = [], fireflies = [], pollen = [];
+  let W = 0, H = 0, PX = 4, horizon = 0, baseY = 0, homeX = 0;
+  let CW = 0, CH = 0, HZ = 0, GROUND = 0;
+  let stars = [], clouds = [], field = [], frontIndex = 0, specks = [], fireflies = [], pollen = [];
   let farHills = [], nearHills = [];
   const skyLayer = document.createElement('canvas');
   const landLayer = document.createElement('canvas');
-  const headLayers = { 1: document.createElement('canvas'), 2: document.createElement('canvas'), 3: document.createElement('canvas') };
+  const heads = new Map();
   let paintedAt = null;
+  // Sunflowers squished flat where she naps: [x from her middle, y, size, stem angle], in canvas pixels
+  // Flowers smaller than this, and grass this far back, are painted once into the field layer
+  const BAKED = 3.2, BAKED_GRASS = 0.3;
+  const SQUISHED = [[-22, 1, 11, -2.8], [-7, 3, 10, -1.9], [11, 3, 12, 1.4], [27, 0, 9, 0.3]];
 
   function build() {
     const r = seeded(20261126);
-    stars = Array.from({ length: Math.round(W / 4) }, () => ({
-      x: Math.floor(r() * W), y: Math.floor(r() * horizon * 0.85), p: r() * 6.28, s: 0.4 + r() * 1.6, big: r() < 0.12,
+    stars = Array.from({ length: Math.round(W / 3) }, () => ({
+      x: Math.floor(r() * CW), y: Math.floor(r() * HZ * 0.85), p: r() * 6.28, s: 0.4 + r() * 1.6, big: r() < 0.12,
     }));
 
     clouds = Array.from({ length: Math.max(3, Math.round(W / 70)) }, () => makeCloud(r));
 
     const a = r() * 6, b = r() * 6;
-    farHills = Array.from({ length: W }, (_, x) =>
-      Math.round(horizon - 9 - 5 * Math.sin(x * 0.019 + a) - 3 * Math.sin(x * 0.051 + b)));
-    nearHills = Array.from({ length: W }, (_, x) =>
-      Math.round(horizon - 3 - 3 * Math.sin(x * 0.033 + b) - 1.5 * Math.sin(x * 0.11 + a)));
+    farHills = Array.from({ length: CW }, (_, x) =>
+      Math.round(HZ - FINE * (9 + 5 * Math.sin((x / FINE) * 0.019 + a) + 3 * Math.sin((x / FINE) * 0.051 + b))));
+    nearHills = Array.from({ length: CW }, (_, x) =>
+      Math.round(HZ - FINE * (3 + 3 * Math.sin((x / FINE) * 0.033 + b) + 1.5 * Math.sin((x / FINE) * 0.11 + a))));
 
-    specks = Array.from({ length: Math.round(W * (H - horizon) / 14) }, () => ({
-      x: Math.floor(r() * W), y: horizon + Math.floor(r() * (H - horizon)), light: r() < 0.3,
+    specks = Array.from({ length: Math.round((CW * (CH - HZ)) / 30) }, () => ({
+      x: Math.floor(r() * CW), y: HZ + Math.floor(r() * (CH - HZ)), light: r() < 0.3,
     }));
 
-    // Sunflowers in rows, small and dense at the back, big at the front.
-    // The front rows start below the screen so their heads fill the bottom.
-    rows = [];
-    for (let y = horizon + 2; y < H + 24; ) {
-      const d = (y - horizon) / (H - horizon);
-      const gap = 4 + Math.min(d, 1) * 9;
-      const row = [];
-      for (let x = r() * gap; x < W + 4; x += gap * (0.75 + r() * 0.5)) {
-        row.push({
-          x: Math.round(x), y, d,
-          size: d < 0.18 ? 0 : d < 0.42 ? 1 : d < 0.72 ? 2 : 3,
-          h: Math.round(2 + d * d * 20 + r() * 3),
-          p: r() * 6.28, leaf: r() < 0.5 ? -1 : 1, top: 0,
+    // Sunflowers and grass in one list, sorted from the back of the field to
+    // the front. A flower's y is its head; its stem runs down from there, and
+    // the front rows' heads hang off the bottom of the screen.
+    field = [];
+    for (let d = 0.01; d < 1.06; ) {
+      const R = 1 + 21 * Math.pow(d, 1.3);
+      const y = Math.round(HZ + (CH - HZ + R * 0.5) * d);
+      const gap = Math.max(5, R * 2.3);
+      for (let x = r() * gap; x < CW + gap; x += gap * (0.78 + r() * 0.45)) {
+        field.push({
+          kind: 'flower', x: Math.round(x), y, d, R: R * (0.85 + r() * 0.3),
+          stem: Math.round(8 + 70 * d), p: r() * 6.28, leaf: r() < 0.5 ? -1 : 1,
         });
       }
-      rows.push(row);
-      y += Math.max(1, Math.round(1 + d * 3.5));
+      d += Math.max(0.008, (R * 1.15) / (CH - HZ));
     }
-    // Rows from here on are in front of the cat
-    frontRow = rows.findIndex((row) => row[0].y > baseY);
-    if (frontRow < 0) frontRow = rows.length;
+    for (let i = 0; i < CW * 1.2; i++) {
+      const d = Math.pow(r(), 0.6) * 1.04;
+      field.push({
+        kind: 'grass', x: Math.round(r() * CW), y: Math.round(HZ + (CH - HZ) * d + 1), d,
+        len: 2 + 26 * d * (0.5 + r() * 0.8), p: r() * 6.28, tone: Math.floor(r() * GRASS.length),
+      });
+    }
+    // Short, flattened grass where she naps
+    for (let i = 0; i < 110; i++) {
+      field.push({
+        kind: 'grass', x: Math.round((homeX + 16 + (r() - 0.5) * 46) * FINE), y: Math.round(GROUND - r() * 14), d: 0.7,
+        len: 3 + r() * 5, p: r() * 6.28, tone: 1 + Math.floor(r() * (GRASS.length - 1)),
+      });
+    }
+    field.sort((p, q) => p.y - q.y);
+    frontIndex = field.findIndex((it) => it.y > GROUND);
+    if (frontIndex < 0) frontIndex = field.length;
 
     // Fireflies: a little cloud of them around the cat, the rest over the field and sky
     fireflies = Array.from({ length: 30 }, (_, i) => {
@@ -201,47 +204,81 @@
 
   // A cloud is a row of round puffs on a flat bottom, tallest in the middle
   function makeCloud(r) {
-    const w = Math.round(24 + r() * 30);
-    const h = Math.round(9 + r() * 6);
+    const w = Math.round((24 + r() * 30) * FINE);
+    const h = Math.round((9 + r() * 6) * FINE);
     const n = 3 + Math.floor(r() * 3);
     const base = h - 1;
     const puffs = Array.from({ length: n }, (_, i) => {
       const middle = 1 - Math.abs(i / (n - 1) - 0.5) * 1.3;
-      return { x: w * (0.14 + (0.72 * i) / (n - 1)) + (r() - 0.5) * 3, r: h * (0.42 + 0.55 * middle) * (0.85 + r() * 0.3) };
+      return { x: w * (0.14 + (0.72 * i) / (n - 1)) + (r() - 0.5) * 6, r: h * (0.42 + 0.55 * middle) * (0.85 + r() * 0.3) };
     });
     const pixels = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         let edge = -1;
         for (const p of puffs) edge = Math.max(edge, p.r - Math.hypot(x - p.x, (y - base) * 1.1));
-        if (edge + (bayer(x, y) - 0.5) * 1.2 <= 0) continue;
-        const shade = y / h + (bayer(x, y) - 0.5) * 0.2;
+        if (edge + (bayer(x, y) - 0.5) * 1.6 <= 0) continue;
+        const shade = y / h + (bayer(x, y) - 0.5) * 0.15;
         pixels.push([x, y, shade < 0.55 ? 0 : shade < 0.82 ? 1 : 2]);
       }
     }
     const layer = document.createElement('canvas');
     layer.width = w;
     layer.height = h;
-    return { x: r() * W, y: Math.round(4 + r() * horizon * 0.42), w, sp: 0.6 + r() * 0.7, pixels, layer };
+    return { x: r() * CW, y: Math.round((4 + r() * horizon * 0.42) * FINE), w, sp: 0.6 + r() * 0.7, pixels, layer };
+  }
+
+  // A sunflower head of radius R: a dithered brown seed disc inside a ring
+  // of pointed petals, shaded darker underneath. `flat` squashes it for the
+  // ones lying on the ground.
+  function headSprite(R, flat = false) {
+    R = Math.round(R * 2) / 2;
+    const key = R + (flat ? 'f' : '');
+    let c = heads.get(key);
+    if (c) return c;
+    const size = Math.ceil(R * 2) + 2;
+    c = document.createElement('canvas');
+    c.width = size;
+    c.height = flat ? Math.ceil(size * 0.45) + 2 : size;
+    const hc = c.getContext('2d');
+    const cx = size / 2, cy = c.height / 2, core = R * 0.42;
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x + 0.5 - cx, dy = (y + 0.5 - cy) / (flat ? 0.45 : 1);
+        const rho = Math.hypot(dx, dy);
+        const edge = core + (R - core) * (0.55 + 0.45 * Math.abs(Math.cos(Math.atan2(dy, dx) * 6)));
+        let col = null;
+        if (R < 2.5) col = rho <= R ? FLOWER.y : null;
+        else if (rho <= core) col = rho > core - 1 || bayer(x, y) > 0.62 ? FLOWER.B : bayer(x + 2, y + 1) < 0.14 ? FLOWER.b2 : FLOWER.b;
+        else if (rho <= edge) col = rho > edge - 1 || dy > core * 0.35 ? FLOWER.Y : rho < core + 1.5 ? FLOWER.y2 : FLOWER.y;
+        if (!col) continue;
+        hc.fillStyle = lit(col);
+        hc.fillRect(x, y, 1, 1);
+      }
+    }
+    heads.set(key, c);
+    return c;
   }
 
   // Repaint the layers that only change when the light changes
   function paint() {
     litCache.clear();
+    heads.clear();
+    paintBowl();
 
     // Sky: a three-stop gradient, posterised with dithering for the pixel look
     const sctx = skyLayer.getContext('2d');
-    const sky = sctx.createImageData(W, horizon);
+    const sky = sctx.createImageData(CW, HZ);
     const top = byLight(SKY[0]), mid = byLight(SKY[1]), low = byLight(SKY[2]);
-    for (let y = 0; y < horizon; y++) {
-      const t = y / Math.max(1, horizon - 1);
+    for (let y = 0; y < HZ; y++) {
+      const t = y / Math.max(1, HZ - 1);
       const c = t < 0.55 ? mix(top, mid, t / 0.55) : mix(mid, low, (t - 0.55) / 0.45);
-      for (let x = 0; x < W; x++) {
+      for (let x = 0; x < CW; x++) {
         const d = bayer(x, y);
-        const i = (y * W + x) * 4;
-        sky.data[i] = Math.floor(c[0] / 9 + d) * 9;
-        sky.data[i + 1] = Math.floor(c[1] / 9 + d) * 9;
-        sky.data[i + 2] = Math.floor(c[2] / 9 + d) * 9;
+        const i = (y * CW + x) * 4;
+        sky.data[i] = Math.floor(c[0] / 7 + d) * 7;
+        sky.data[i + 1] = Math.floor(c[1] / 7 + d) * 7;
+        sky.data[i + 2] = Math.floor(c[2] / 7 + d) * 7;
         sky.data[i + 3] = 255;
       }
     }
@@ -258,27 +295,27 @@
       }
     }
 
-    // Hills, field and the grassy path in front
+    // Hills and the field behind the flowers
     const lctx = landLayer.getContext('2d');
-    const land = lctx.createImageData(W, H);
+    const land = lctx.createImageData(CW, CH);
     const tint = (h) => hex(h).map((v, i) => v * light.tint[i]);
     const L = Object.fromEntries(Object.entries(LAND).map(([k, v]) => [k, tint(v)]));
     const put = (x, y, c) => {
-      if (x < 0 || y < 0 || x >= W || y >= H) return;
-      const i = (y * W + x) * 4;
+      if (x < 0 || y < 0 || x >= CW || y >= CH) return;
+      const i = (y * CW + x) * 4;
       land.data[i] = c[0];
       land.data[i + 1] = c[1];
       land.data[i + 2] = c[2];
       land.data[i + 3] = 255;
     };
-    for (let x = 0; x < W; x++) {
-      for (let y = farHills[x]; y < horizon; y++) put(x, y, y === farHills[x] ? L.farHillTop : L.farHill);
-      for (let y = nearHills[x]; y < horizon; y++) put(x, y, y === nearHills[x] ? L.nearHillTop : L.nearHill);
+    for (let x = 0; x < CW; x++) {
+      for (let y = farHills[x]; y < HZ; y++) put(x, y, y - farHills[x] < FINE ? L.farHillTop : L.farHill);
+      for (let y = nearHills[x]; y < HZ; y++) put(x, y, y - nearHills[x] < FINE ? L.nearHillTop : L.nearHill);
     }
     const bands = [L.field1, L.field2, L.field3];
-    for (let y = horizon; y < H; y++) {
-      const v = ((y - horizon) / (H - horizon)) * 2;
-      for (let x = 0; x < W; x++) {
+    for (let y = HZ; y < CH; y++) {
+      const v = ((y - HZ) / (CH - HZ)) * 2;
+      for (let x = 0; x < CW; x++) {
         const band = Math.floor(v);
         put(x, y, bands[Math.min(2, band + (v - band > bayer(x, y) ? 1 : 0))]);
       }
@@ -286,21 +323,66 @@
     for (const s of specks) put(s.x, s.y, s.light ? L.speckLight : L.speck);
     // The farthest sunflowers are just yellow dots, baked into the field
     const farYellow = tint(FLOWER.y);
-    for (const row of rows) for (const f of row) if (f.size === 0) put(f.x, f.y - 1, farYellow);
+    for (const it of field) {
+      if (it.kind === 'flower' && it.R < 2) {
+        put(it.x, it.y, farYellow);
+        if (it.R > 1.5) put(it.x + 1, it.y, farYellow);
+      }
+    }
     lctx.putImageData(land, 0, 0);
 
-    // Sunflower heads, one small canvas per size
-    for (const size of [1, 2, 3]) {
-      const art = HEADS[size];
-      const layer = headLayers[size];
-      layer.width = layer.height = art.length;
-      const hctx = layer.getContext('2d');
-      art.forEach((row, j) => [...row].forEach((ch, i) => {
-        if (ch === '.') return;
-        hctx.fillStyle = lit(FLOWER[ch]);
-        hctx.fillRect(i, j, 1, 1);
-      }));
+    // Small far-off flowers and grass barely move, so they're painted once
+    // here instead of every frame
+    lctx.fillStyle = lit(FLOWER.stem);
+    for (const it of field) {
+      if (it.kind === 'flower' && it.R >= 2 && it.R < BAKED) {
+        lctx.fillRect(it.x, it.y, 1, it.stem);
+        const head = headSprite(it.R);
+        lctx.drawImage(head, Math.round(it.x - head.width / 2), Math.round(it.y - head.height / 2));
+      }
     }
+    for (const it of field) {
+      if (it.kind === 'grass' && it.d < BAKED_GRASS) {
+        lctx.fillStyle = lit(GRASS[it.tone]);
+        lctx.fillRect(it.x, Math.round(it.y - it.len), 1, Math.round(it.len));
+      }
+    }
+  }
+
+  // Her bowl of warm milk, painted at canvas detail: pink on top, a white
+  // cat face underneath, a rim of milk and a thin rose outline
+  const bowlLayer = document.createElement('canvas');
+  function paintBowl() {
+    const w = 28, h = 18, cx = 14;
+    bowlLayer.width = w;
+    bowlLayer.height = h;
+    const b = bowlLayer.getContext('2d');
+    const pick = (x, y) => {
+      const dx = x + 0.5 - cx, ry = y + 0.5;
+      if (ry < 4.5) return (dx / 12.5) ** 2 + ((ry - 3) / 2.2) ** 2 <= 1 ? ((dx / 10.6) ** 2 + ((ry - 3.2) / 1.4) ** 2 <= 1 ? (ry < 3 ? 'm' : 'M') : 'Q') : null;
+      const half = 12.5 * Math.sqrt(Math.max(0, 1 - ((ry - 3) / 14.5) ** 2));
+      if (Math.abs(dx) > half) return null;
+      const ear = (ex) => ry > 7.5 - (2.6 - Math.abs(dx - ex)) * 1.2 && Math.abs(dx - ex) < 2.6;
+      return ry < 8.5 && !ear(-6) && !ear(6) ? 'q' : 'x';
+    };
+    const shape = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) shape.push(pick(x, y));
+    const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? null : shape[y * w + x]);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let c = at(x, y);
+        if (!c && (at(x + 1, y) || at(x - 1, y) || at(x, y + 1) || at(x, y - 1))) c = 'r';
+        if (!c) continue;
+        b.fillStyle = lit(COLORS[c], 0.6);
+        b.fillRect(x, y, 1, 1);
+      }
+    }
+    // the cat face: eyes, little mouth, pink cheeks
+    b.fillStyle = lit(COLORS.r, 0.6);
+    for (const [x, y, ww, hh] of [[9, 11, 2, 2], [17, 11, 2, 2], [13, 14, 1, 1], [14, 13, 1, 1], [15, 14, 1, 1]]) b.fillRect(x, y, ww, hh);
+    b.fillStyle = lit(COLORS.q, 0.6);
+    b.fillRect(6, 13, 2, 1);
+    b.fillRect(20, 13, 2, 1);
   }
 
   // ----- Light -----
@@ -355,6 +437,7 @@
     }
   }
 
+  // Stars, moon and sun, in canvas pixels
   function drawSkyLights(t) {
     if (light.night > 0.01) {
       for (const s of stars) {
@@ -367,81 +450,103 @@
           ctx.fillRect(s.x, s.y - 1, 1, 3);
         }
       }
-      const mx = Math.round(W * 0.8), my = Math.round(horizon * 0.3);
-      disc(mx, my, 9, [243, 238, 214], 0.18 * light.night, 6);
-      disc(mx, my, 5, [243, 238, 214], light.night);
+      const mx = Math.round(CW * 0.8), my = Math.round(HZ * 0.3), F = FINE;
+      disc(mx, my, 9 * F, [243, 238, 214], 0.18 * light.night, 6 * F);
+      disc(mx, my, 5 * F, [243, 238, 214], light.night);
       ctx.fillStyle = `rgba(206, 197, 168, ${light.night})`;
-      ctx.fillRect(mx - 2, my - 1, 2, 2);
-      ctx.fillRect(mx + 2, my + 2, 1, 1);
-      ctx.fillRect(mx + 1, my - 3, 1, 1);
+      ctx.fillRect(mx - 4, my - 2, 3, 3);
+      ctx.fillRect(mx + 3, my + 3, 2, 2);
+      ctx.fillRect(mx + 2, my - 6, 2, 1);
     }
     if (light.alt > -5) {
-      const x = Math.round(W * 0.84);
-      const y = Math.round(horizon - 3 - (clamp(light.alt, -5, 45) / 45) * horizon * 0.8);
-      disc(x, y, 10, mix([255, 176, 112], [255, 240, 160], light.toDay), 0.45, 6.5);
-      disc(x, y, 5.5, mix([255, 157, 77], [255, 246, 196], light.toDay), 1);
+      const x = Math.round(CW * 0.84);
+      const y = Math.round(HZ - 6 - (clamp(light.alt, -5, 45) / 45) * HZ * 0.8);
+      disc(x, y, 10 * FINE, mix([255, 176, 112], [255, 240, 160], light.toDay), 0.45, 6.5 * FINE);
+      disc(x, y, 5.5 * FINE, mix([255, 157, 77], [255, 246, 196], light.toDay), 1);
     }
   }
 
   function drawClouds(dt, w) {
     for (const c of clouds) {
-      c.x += dt * (1 + w * 2.6) * c.sp;
-      if (c.x > W + 2) c.x = -c.w - 2;
+      c.x += dt * (1 + w * 2.6) * c.sp * FINE;
+      if (c.x > CW + 2) c.x = -c.w - 2;
       ctx.drawImage(c.layer, Math.round(c.x), c.y);
     }
   }
 
-  // Draws flower rows [from, to). Flowers in front of the cat and her cup
-  // bend aside and dip down, like a little nest, so she stays in view.
-  function drawFlowers(t, w, from, to) {
+  // A thin line from (x, y) going down `len` rows, curving by `bend` at the
+  // top. Drawn as a few tall runs instead of pixel by pixel.
+  function stalk(x, y, len, bend, width) {
+    let from = 0, cur = Math.round(bend);
+    for (let j = 1; j <= len; j++) {
+      const dx = j < len ? Math.round(bend * (1 - j / len) ** 2) : null;
+      if (dx !== cur) {
+        ctx.fillRect(x + cur, y + from, width, j - from);
+        from = j;
+        cur = dx;
+      }
+    }
+  }
+
+  // Draws field items [from, to) in canvas pixels. In front of the cat and
+  // her bowl, flowers sink down and lean aside and grass is flattened, so
+  // she always stays in view.
+  function drawField(t, w, from, to) {
     const sway = 0.25 + w * 0.75;
-    const droop = Math.round(light.night * 1.2);
-    const stem = lit(FLOWER.stem), leaf = lit(FLOWER.leaf);
-    const nests = [[cat.x - 3, cat.x + 27], [homeX + 23, homeX + 39]];
-    const catMiddle = cat.x + 12;
-    for (let r = from; r < to; r++) {
-      const row = rows[r];
-      if (row[0].size === 0) continue;
-      for (const f of row) {
-        const amp = 0.4 + f.d * 2.6;
-        // The sine travels across the field, so the wind looks like waves
-        f.top = (Math.sin(t * 1.8 - f.x * 0.13 + f.p * 0.3) * sway + w * 0.7) * amp;
-        f.len = f.h;
-        if (f.y > baseY) {
-          const gap = Math.min(...nests.map(([a, b]) => (f.x < a ? a - f.x : f.x > b ? f.x - b : 0)));
-          const push = 1 - smooth(0, 9, gap);
-          if (push > 0) {
-            const half = (HEADS[f.size].length - 1) / 2;
-            const low = Math.max(1, f.y - baseY - half - 1);
-            f.len = Math.round(f.h + (Math.min(f.h, low) - f.h) * push);
-            f.top += Math.sign(f.x - catMiddle) * push * 2.5;
-          }
-        }
+    const droop = Math.round(light.night * 2);
+    const stem = lit(FLOWER.stem), leaf = lit(FLOWER.leaf), blades = GRASS.map((g) => lit(g));
+    const zones = [[(cat.x - 2) * FINE, (cat.x + 26) * FINE], [(homeX + 23) * FINE, (homeX + 38) * FINE]];
+    const middle = (cat.x + 12) * FINE;
+    for (let i = from; i < to; i++) {
+      const it = field[i];
+      let push = 0;
+      if (it.y > GROUND - 4) {
+        const gap = Math.min(...zones.map(([a, b]) => (it.x < a ? a - it.x : it.x > b ? it.x - b : 0)));
+        push = 1 - smooth(0, 16, gap);
       }
+      if (it.kind === 'grass') {
+        if (it.d < BAKED_GRASS) continue;
+        const len = Math.round(it.len * (1 - 0.7 * push));
+        if (len < 1) continue;
+        const lean = (Math.sin(t * 1.7 - it.x * 0.02 + it.p) * 0.6 + w * 0.6) * len * 0.2;
+        ctx.fillStyle = blades[it.tone];
+        stalk(it.x, it.y - len, len, lean, 1);
+        continue;
+      }
+      if (it.R < BAKED) continue; // painted once into the field layer
+      // The sine travels across the field, so the wind looks like waves
+      const bend = (Math.sin(t * 1.8 - it.x * 0.06 + it.p * 0.3) * sway + w * 0.7) * (0.6 + it.d * 5)
+        + Math.sign(it.x - middle) * push * 6;
+      const sink = push * Math.max(0, GROUND + 3 - (it.y - it.R));
+      const hy = Math.round(it.y + sink) + droop;
       ctx.fillStyle = stem;
-      for (const f of row) {
-        let from = 0, cur = 0;
-        for (let j = 1; j <= f.len; j++) {
-          const dx = j < f.len ? Math.round(f.top * (j / f.len) ** 2) : null;
-          if (dx !== cur) {
-            ctx.fillRect(f.x + cur, f.y - j + 1, 1, j - from);
-            from = j;
-            cur = dx;
-          }
+      stalk(it.x, hy, it.stem, bend, it.R > 9 ? 2 : 1);
+      if (it.R > 5) {
+        // a leaf partway down the stem
+        const j = it.stem * 0.4, L = Math.round(it.R * 0.9);
+        const lx = it.x + Math.round(bend * 0.36), ly = Math.round(hy + j);
+        ctx.fillStyle = leaf;
+        for (let k = 0; k < L; k++) {
+          const wdt = Math.max(1, Math.round(Math.sin(((k + 0.5) / L) * Math.PI) * it.R * 0.32));
+          ctx.fillRect(lx + it.leaf * (k + 1), Math.round(ly - k * 0.45 - wdt / 2), 1, wdt);
         }
       }
-      ctx.fillStyle = leaf;
-      for (const f of row) {
-        if (f.size < 2 || f.len < 6) continue;
-        const j = Math.round(f.len * 0.45);
-        const lx = f.x + Math.round(f.top * (j / f.len) ** 2);
-        ctx.fillRect(f.leaf > 0 ? lx + 1 : lx - 2, f.y - j, 2, 1);
-        ctx.fillRect(f.leaf > 0 ? lx + 2 : lx - 2, f.y - j - 1, 1, 1);
-      }
-      for (const f of row) {
-        const half = (HEADS[f.size].length - 1) / 2;
-        ctx.drawImage(headLayers[f.size], f.x + Math.round(f.top) - half, f.y - f.len - half + droop);
-      }
+      const head = headSprite(it.R);
+      ctx.drawImage(head, Math.round(it.x + bend - head.width / 2), Math.round(hy - head.height / 2));
+    }
+  }
+
+  // The sunflowers she's squished flat, lying on the ground where she naps
+  function drawSquished() {
+    const cx = (homeX + 12) * FINE;
+    ctx.fillStyle = lit(FLOWER.stem);
+    for (const [dx, dy, R, a] of SQUISHED) {
+      const x = cx + dx, y = GROUND + dy;
+      for (let k = 0; k < R * 2.2; k++) ctx.fillRect(Math.round(x + Math.cos(a) * k), Math.round(y + Math.sin(a) * k * 0.3), 1, 1);
+    }
+    for (const [dx, dy, R] of SQUISHED) {
+      const head = headSprite(R, true);
+      ctx.drawImage(head, Math.round(cx + dx - head.width / 2), Math.round(GROUND + dy - head.height / 2));
     }
   }
 
@@ -884,31 +989,22 @@
     if (cat.state === 'alert') sprite(BANG, Math.round(cat.x) + 18, baseY - 19);
   }
 
-  // A patch of flattened grass where she naps, so she stands out from the flowers
-  function drawNest() {
-    const cx = homeX + 16, rx = 21, ry = 3.5;
-    ctx.fillStyle = lit('#8cc257');
-    for (let y = -4; y <= 4; y++) {
-      for (let x = -rx - 2; x <= rx + 2; x++) {
-        const d = (x / rx) ** 2 + (y / ry) ** 2;
-        if (d < 1 - bayer(cx + x, baseY + y) * 0.45) ctx.fillRect(cx + x, baseY + y, 1, 1);
-      }
-    }
-  }
-
+  // Drawn in canvas pixels, like the scenery
   function drawBowl(t) {
-    const bx = homeX + 25, by = baseY - 7;
+    const bx = (homeX + 24) * FINE, by = GROUND - bowlLayer.height;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-    ctx.fillRect(bx + 3, baseY + 1, 7, 1);
-    sprite(BOWL, bx, by);
+    ctx.fillRect(bx + 6, GROUND, 16, 2);
+    ctx.drawImage(bowlLayer, bx, by);
     // A wisp of steam from the warm milk, and a little heart bobbing above
-    for (let k = 0; k < 2; k++) {
-      const rise = (t * 4 + k * 3.5) % 7;
-      const sx = bx + 4 + k * 4 + Math.round(Math.sin(t * 2 + k + rise * 0.7));
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.55 * (1 - rise / 7)})`;
-      ctx.fillRect(sx, Math.round(by - 1 - rise), 1, 1);
+    for (let k = 0; k < 3; k++) {
+      const rise = (t * 7 + k * 4.5) % 14;
+      const sx = bx + 8 + k * 5 + Math.round(Math.sin(t * 2 + k + rise * 0.35) * 1.5);
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.55 * (1 - rise / 14)})`;
+      ctx.fillRect(sx, Math.round(by - 1 - rise), 1, 2);
     }
-    sprite(LITTLE_HEART, bx + 5, by - 6 + Math.round(Math.sin(t * 1.6)), false, null, 0.8);
+    ctx.fillStyle = lit(COLORS.a, 0.8);
+    const hy = by - 11 + Math.round(Math.sin(t * 1.6) * 2), hx = bx + 11;
+    for (const [x, y, w] of [[0, 0, 2], [3, 0, 2], [-1, 1, 7], [0, 2, 5], [1, 3, 3], [2, 4, 1]]) ctx.fillRect(hx + x, hy + y, w, 1);
   }
 
   function drawFlyAndFloaters() {
@@ -938,22 +1034,25 @@
   // ----- One frame -----
   function render(t, dt, snap = false) {
     updateLight(dt, snap);
-    // The scene is drawn at its own pixel size; the cat (drawCat) uses the finer one
-    ctx.setTransform(FINE, 0, 0, FINE, 0, 0);
-    ctx.imageSmoothingEnabled = false;
     const w = wind(t);
+    // Scenery is painted in canvas pixels; the bowl, butterfly and fireflies in scene pixels
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(skyLayer, 0, 0);
     drawSkyLights(t);
     drawClouds(dt, w);
     ctx.drawImage(landLayer, 0, 0);
     updateCat(dt);
     updateFly(dt);
-    // The cat and her cup sit between the flowers behind and in front of her
-    drawFlowers(t, w, 0, frontRow);
-    drawNest();
+    // The cat and her bowl sit between the field behind and in front of her
+    drawField(t, w, 0, frontIndex);
+    drawSquished();
     drawBowl(t);
+    ctx.setTransform(FINE, 0, 0, FINE, 0, 0);
     drawCat(t);
-    drawFlowers(t, w, frontRow, rows.length);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawField(t, w, frontIndex, field.length);
+    ctx.setTransform(FINE, 0, 0, FINE, 0, 0);
     drawPollen(t, dt, w);
     drawFlyAndFloaters();
     party = Math.max(0, party - dt);
@@ -968,15 +1067,17 @@
     PX = clamp(Math.round(box.height / 220), 2, 6);
     W = Math.ceil(box.width / PX);
     H = Math.ceil(box.height / PX);
-    skyLayer.width = landLayer.width = W;
-    canvas.width = W * FINE;
-    landLayer.height = H;
-    canvas.height = H * FINE;
+    CW = W * FINE;
+    CH = H * FINE;
+    canvas.width = skyLayer.width = landLayer.width = CW;
+    canvas.height = landLayer.height = CH;
     canvas.style.width = W * PX + 'px';
     canvas.style.height = H * PX + 'px';
     horizon = Math.round(H * 0.6);
-    skyLayer.height = horizon;
+    HZ = horizon * FINE;
+    skyLayer.height = HZ;
     baseY = Math.round(horizon + (H - horizon) * 0.68);
+    GROUND = (baseY + 1) * FINE;
     homeX = Math.round(W / 2 - 16);
     cat.x = cat.state === 'rest' || cat.state === 'sleep' || cat.state === 'alert' ? homeX : clamp(cat.x, 1, W - 23);
     zeds = [];
