@@ -1,10 +1,14 @@
-// ---------- The gramophone ----------
+// ---------- The gramophone in the corner ----------
 // Plays a few classical favourites. The recordings stream from Wikimedia
 // Commons, so the site itself stays small. Three songs that can't be shared
 // freely link to YouTube instead.
+//
+// Browsers never let a page start sound by itself, so the music starts at the
+// visitor's first click or key press. If they pause it, the site remembers and
+// stays quiet next time.
 (() => {
-  const section = document.querySelector('#music');
-  if (!section) return;
+  const corner = document.querySelector('.music-corner');
+  if (!corner) return;
 
   const COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/';
   const TRACKS = [
@@ -21,10 +25,11 @@
     { title: 'Rush E', who: 'Sheet Music Boss', q: 'Rush E Sheet Music Boss' },
   ];
 
-  // Browsers differ: most play Ogg, Safari needs MP3. Wikimedia keeps an MP3
-  // and an Ogg copy of every recording, so pick the one this browser can play.
+  // Most browsers play Ogg, Safari needs MP3. Wikimedia keeps both copies of
+  // every recording, so pick the one this browser can play.
   const audio = new Audio();
   audio.preload = 'none';
+  audio.volume = 0.45;
   const canOgg = audio.canPlayType('audio/ogg; codecs="vorbis"') !== '';
   const sources = (file) => {
     const name = file.split('/').pop();
@@ -34,27 +39,30 @@
     return canOgg ? [COMMONS + file, copy('mp3')] : [copy('mp3'), COMMONS + file];
   };
 
-  const gramophone = section.querySelector('.gramophone');
-  const list = section.querySelector('.records');
-  const nowTitle = section.querySelector('.now-title');
-  const nowWho = section.querySelector('.now-who');
-  const mini = document.querySelector('.mini-player');
-  const miniTitle = mini.querySelector('.mini-title');
-  const toggles = document.querySelectorAll('.play-toggle');
+  const panel = corner.querySelector('.music-panel');
+  const opener = corner.querySelector('.gramophone-button');
+  const gramophone = corner.querySelector('.gramophone');
+  const list = corner.querySelector('.records');
+  const nowTitle = corner.querySelector('.now-title');
+  const nowWho = corner.querySelector('.now-who');
+  const toggleButton = corner.querySelector('.play-toggle');
 
   list.innerHTML =
     TRACKS.map((t, i) => `<li><button type="button" data-i="${i}">${t.title} <small>${t.who.split(' · ')[0]}</small></button></li>`).join('') +
     YOUTUBE.map((t) => `<li class="on-youtube"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(t.q)}" target="_blank" rel="noopener">${t.title} · ${t.who} <small>YouTube ↗</small></a></li>`).join('');
   const buttons = [...list.querySelectorAll('button')];
 
-  let current = 0, tryIndex = 0, started = false;
+  // The visitor's choice is remembered (safely: storage can be switched off)
+  const remember = (on) => { try { localStorage.setItem('music', on ? 'on' : 'off'); } catch (e) {} };
+  const wantsQuiet = () => { try { return localStorage.getItem('music') === 'off'; } catch (e) { return false; } };
+
+  let current = 0, tryIndex = 0;
 
   function show(i) {
     const t = TRACKS[i];
     nowTitle.textContent = t.title;
     nowWho.textContent = t.who;
     nowWho.classList.remove('music-error');
-    miniTitle.textContent = `${t.title} · ${t.who.split(' · ')[0]}`;
     buttons.forEach((b, j) => (j === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
   }
 
@@ -65,32 +73,22 @@
     show(i);
   }
 
-  function play() {
-    if (!started) {
-      started = true;
-      mini.hidden = false;
-    }
-    audio.play().catch(() => {});
-  }
+  const play = () => audio.play().catch(() => {});
 
   function setLook(playing) {
     gramophone.classList.toggle('is-playing', playing);
-    mini.classList.toggle('is-playing', playing);
-    toggles.forEach((b) => {
-      b.textContent = playing ? '❚❚' : '▶';
-      b.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    });
+    toggleButton.textContent = playing ? '❚❚' : '▶';
+    toggleButton.setAttribute('aria-label', playing ? 'Pause' : 'Play');
   }
 
-  const toggle = () => (audio.paused ? play() : audio.pause());
+  function togglePlay() {
+    if (audio.paused) { remember(true); play(); } else { remember(false); audio.pause(); }
+  }
 
   audio.addEventListener('play', () => setLook(true));
   audio.addEventListener('pause', () => setLook(false));
   // When a record ends, the next one starts
-  audio.addEventListener('ended', () => {
-    load((current + 1) % TRACKS.length);
-    play();
-  });
+  audio.addEventListener('ended', () => { load((current + 1) % TRACKS.length); play(); });
   // If one copy of a recording won't load, try the other one before giving up
   audio.addEventListener('error', () => {
     const copies = sources(TRACKS[current].file);
@@ -106,20 +104,40 @@
 
   buttons.forEach((b) => b.addEventListener('click', () => {
     const i = Number(b.dataset.i);
-    if (i === current && audio.src) return toggle();
+    if (i === current) return togglePlay();
+    remember(true);
     load(i);
     play();
   }));
-  toggles.forEach((b) => b.addEventListener('click', toggle));
-  gramophone.addEventListener('click', toggle);
-  gramophone.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggle();
-    }
+  toggleButton.addEventListener('click', togglePlay);
+
+  // The gramophone opens and closes the playlist
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    opener.setAttribute('aria-expanded', String(open));
+  };
+  opener.addEventListener('click', () => setOpen(panel.hidden));
+  document.addEventListener('click', (event) => { if (!corner.contains(event.target)) setOpen(false); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !panel.hidden) { setOpen(false); opener.focus(); }
   });
 
   load(0);
+
+  // Music starts by itself at the first click or key press anywhere on the page,
+  // unless the visitor turned it off last time
+  if (!wantsQuiet()) {
+    const start = (event) => {
+      // The play button and the records handle their own clicks
+      if (event.target instanceof Element && event.target.closest('.play-toggle, .records')) return;
+      window.removeEventListener('pointerdown', start, true);
+      window.removeEventListener('keydown', start, true);
+      if (audio.paused) play();
+    };
+    play(); // a few browsers allow it right away
+    window.addEventListener('pointerdown', start, true);
+    window.addEventListener('keydown', start, true);
+  }
 
   // ---------- A blue butterfly that follows the mouse below the field ----------
   const fly = document.querySelector('.flutter');
