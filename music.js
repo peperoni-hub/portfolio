@@ -1,4 +1,4 @@
-// ---------- The gramophone in the corner ----------
+// ---------- The gramophone next to Contact ----------
 // Plays a few classical favourites. The recordings stream from Wikimedia
 // Commons, so the site itself stays small. Three songs that can't be shared
 // freely link to YouTube instead.
@@ -7,7 +7,7 @@
 // visitor's first click or key press. If they pause it, the site remembers and
 // stays quiet next time.
 (() => {
-  const corner = document.querySelector('.music-corner');
+  const corner = document.querySelector('.music-nook');
   if (!corner) return;
 
   const COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/';
@@ -39,7 +39,6 @@
     return canOgg ? [COMMONS + file, copy('mp3')] : [copy('mp3'), COMMONS + file];
   };
 
-  const panel = corner.querySelector('.music-panel');
   const opener = corner.querySelector('.gramophone-button');
   const gramophone = corner.querySelector('.gramophone');
   const list = corner.querySelector('.records');
@@ -111,16 +110,8 @@
   }));
   toggleButton.addEventListener('click', togglePlay);
 
-  // The gramophone opens and closes the playlist
-  const setOpen = (open) => {
-    panel.hidden = !open;
-    opener.setAttribute('aria-expanded', String(open));
-  };
-  opener.addEventListener('click', () => setOpen(panel.hidden));
-  document.addEventListener('click', (event) => { if (!corner.contains(event.target)) setOpen(false); });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !panel.hidden) { setOpen(false); opener.focus(); }
-  });
+  // Clicking the gramophone plays or pauses the record
+  opener.addEventListener('click', togglePlay);
 
   load(0);
 
@@ -129,7 +120,7 @@
   if (!wantsQuiet()) {
     const start = (event) => {
       // The play button and the records handle their own clicks
-      if (event.target instanceof Element && event.target.closest('.play-toggle, .records')) return;
+      if (event.target instanceof Element && event.target.closest('.play-toggle, .records, .gramophone-button')) return;
       window.removeEventListener('pointerdown', start, true);
       window.removeEventListener('keydown', start, true);
       if (audio.paused) play();
