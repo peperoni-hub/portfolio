@@ -669,9 +669,9 @@
   }
 
   // ----- The cat, her milk and the butterfly -----
-  const cat = { x: 0, dir: 1, state: 'rest', t: 0, step: 0, hop: 0, cool: 0, blink: 0, nextBlink: 2, moving: false, happy: 0 };
+  const cat = { x: 0, dir: 1, state: 'rest', t: 0, step: 0, hop: 0, cool: 0, blink: 0, nextBlink: 2, moving: false, happy: 0, jump: null, lift: 0, jumpCool: 0 };
   let fly = null;
-  let nextVisit = 7;
+  let nextVisit = 5;
   let zeds = [];
   let zedTimer = 0;
   let hearts = [];
@@ -712,7 +712,17 @@
     cat.blink -= dt;
 
     const sleepy = light.night > 0.55;
-    switch (cat.state) {
+    // In the middle of a jump over her bowl: fly in an arc to the landing spot
+    if (cat.jump) {
+      const j = cat.jump;
+      j.t += dt;
+      const p = Math.min(1, j.t / j.dur);
+      cat.x = j.from + (j.to - j.from) * p;
+      cat.lift = Math.sin(Math.PI * p) * 10;
+      cat.moving = true;
+      if (p >= 1) { cat.jump = null; cat.lift = 0; cat.jumpCool = 1.2; }
+    }
+    if (!cat.jump) switch (cat.state) {
       case 'rest':
         if (sleepy && cat.happy <= 0) setCat('sleep');
         break;
@@ -747,6 +757,17 @@
           setCat(sleepy ? 'sleep' : 'rest');
         }
         break;
+    }
+
+    // Running up to her bowl, she jumps over it instead of walking through
+    cat.jumpCool -= dt;
+    if (!cat.jump && cat.jumpCool <= 0 && cat.moving && (cat.state === 'chase' || cat.state === 'return')) {
+      const left = homeX + 25, right = homeX + 38;
+      const front = cat.dir > 0 ? cat.x + 23 : cat.x + 1;
+      let to = null;
+      if (cat.dir > 0 && front >= left - 3 && cat.x + 12 < left) to = right + 2;
+      if (cat.dir < 0 && front <= right + 3 && cat.x + 12 > right) to = left - 25;
+      if (to !== null) cat.jump = { from: cat.x, to: clamp(to, 1, W - 23), t: 0, dur: Math.max(0.35, Math.abs(to - cat.x) / 75) };
     }
 
     if (cat.state === 'sleep') {
@@ -824,7 +845,7 @@
       if (fly.timer <= 0) leave();
     } else if (fly.y < -6) {
       fly = null;
-      nextVisit = 35 + Math.random() * 30;
+      nextVisit = 14 + Math.random() * 12;
       if (cat.state !== 'rest' && cat.state !== 'sleep') setCat('return');
       return;
     }
@@ -1014,14 +1035,15 @@
     else if (lying) paintLying(t, cat.blink > 0, cat.state === 'alert');
     else {
       const running = cat.state === 'chase';
-      paintStanding(t, cat.step * 0.9, cat.moving ? (running ? 4.5 : 3) : 0, cat.blink > 0);
+      if (cat.jump) paintStanding(t, Math.PI / 2, 5.5, false); // legs stretched out front and back
+      else paintStanding(t, cat.step * 0.9, cat.moving ? (running ? 4.5 : 3) : 0, cat.blink > 0);
     }
     outline();
 
     // Draw the grid at full detail, one colour at a time
     const ox = Math.round((cat.x + 12) * FINE);
     const ground = (baseY + 1) * FINE;
-    const hop = cat.hop > 0 ? Math.round(Math.sin(Math.PI * (cat.hop / 0.45)) * 7 * FINE) : 0;
+    const hop = Math.round(Math.max(cat.hop > 0 ? Math.sin(Math.PI * (cat.hop / 0.45)) * 7 : 0, cat.lift) * FINE);
     const flip = !lying && cat.dir < 0;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
