@@ -71,6 +71,11 @@
     field1: '#86ba58', field2: '#68a33f', field3: '#4f8b31',
     speck: '#3f7527', speckLight: '#a3cf6c',
   };
+  // Patchwork fields on the hills, far ones paler, with hedges between them
+  const FAR_FIELDS = ['#a2cba0', '#b3d49c', '#94c197', '#c2d9a0', '#a9cf8f'];
+  const NEAR_FIELDS = ['#86bb5c', '#9dca66', '#77ad4f', '#bcd572', '#8fc05a', '#6fa547'];
+  const TREE = { far: ['#6f9f78', '#88b48a', '#5a8a66'], near: ['#3f7a3a', '#64a24c', '#2f602e'], trunk: '#6b4a2b' };
+  const GRASS = ['#5f9a3a', '#4f8b31', '#6fae45', '#3f7527', '#7dba4f', '#86bd52'];
   const FLOWER = {
     y: '#ffd43b', Y: '#f4a91c', b: '#7b4a1f', B: '#4d2b10', stem: '#4c8a2c', leaf: '#69a93b',
   };
@@ -141,11 +146,12 @@
   const FINE = 2;
   let W = 0, H = 0, PX = 4, horizon = 0, baseY = 0, homeX = 0, frontRow = 0;
   let stars = [], clouds = [], rows = [], specks = [], fireflies = [], pollen = [];
-  let farHills = [], nearHills = [];
+  let farHills = [], nearHills = [], trees = [], blades = [], birds = [], patchSlant = 0.6;
   const skyLayer = document.createElement('canvas');
   const landLayer = document.createElement('canvas');
   const headLayers = { 1: document.createElement('canvas'), 2: document.createElement('canvas'), 3: document.createElement('canvas') };
   let paintedAt = null;
+  let cloudTones = null;
 
   function build() {
     const r = seeded(20261126);
@@ -153,13 +159,27 @@
       x: Math.floor(r() * W), y: Math.floor(r() * horizon * 0.85), p: r() * 6.28, s: 0.4 + r() * 1.6, big: r() < 0.12,
     }));
 
-    clouds = Array.from({ length: Math.max(3, Math.round(W / 70)) }, () => makeCloud(r));
+    clouds = Array.from({ length: Math.max(3, Math.round(W / 85)) }, () => makeCloud(r));
 
     const a = r() * 6, b = r() * 6;
     farHills = Array.from({ length: W }, (_, x) =>
       Math.round(horizon - 9 - 5 * Math.sin(x * 0.019 + a) - 3 * Math.sin(x * 0.051 + b)));
     nearHills = Array.from({ length: W }, (_, x) =>
       Math.round(horizon - 3 - 3 * Math.sin(x * 0.033 + b) - 1.5 * Math.sin(x * 0.11 + a)));
+
+    // Trees and bushes dotted over both hills, and a hedge of bushes along the bottom of the hills
+    trees = [];
+    for (let i = 0; i < W / 9; i++) {
+      const x = Math.floor(r() * W), y = farHills[x] + 1 + Math.floor(r() * 5);
+      if (y < nearHills[x] - 1) trees.push({ x, y, r: 1.2 + r() * 1.4, far: true });
+    }
+    for (let i = 0; i < W / 7; i++) {
+      const x = Math.floor(r() * W), y = nearHills[x] + 1 + Math.floor(r() * Math.max(1, horizon - nearHills[x] - 1));
+      trees.push({ x, y, r: 1.6 + r() * 2.2, far: false, trunk: r() < 0.6 });
+    }
+    for (let x = 0; x < W; x += 2 + Math.floor(r() * 4)) if (r() < 0.55) trees.push({ x, y: horizon - 1, r: 1 + r() * 1.3, far: false, bush: true });
+    trees.sort((a, b) => (a.far === b.far ? a.y - b.y : a.far ? -1 : 1));
+    patchSlant = 0.4 + r() * 0.5;
 
     specks = Array.from({ length: Math.round(W * (H - horizon) / 14) }, () => ({
       x: Math.floor(r() * W), y: horizon + Math.floor(r() * (H - horizon)), light: r() < 0.3,
@@ -170,7 +190,7 @@
     rows = [];
     for (let y = horizon + 2; y < H + 24; ) {
       const d = (y - horizon) / (H - horizon);
-      const gap = 4 + Math.min(d, 1) * 9;
+      const gap = 7 + Math.min(d, 1) * 16;
       const row = [];
       for (let x = r() * gap; x < W + 4; x += gap * (0.75 + r() * 0.5)) {
         row.push({
@@ -181,7 +201,7 @@
         });
       }
       rows.push(row);
-      y += Math.max(1, Math.round(1 + d * 3.5));
+      y += Math.max(2, Math.round(2 + d * 4.5));
     }
     // Rows from here on are in front of the cat
     frontRow = rows.findIndex((row) => row[0].y > baseY);
@@ -196,33 +216,68 @@
         ax: 3 + r() * 7, ay: 2 + r() * 4, s1: 0.2 + r() * 0.45, s2: 0.6 + r() * 1.3, p: r() * 6.28,
       };
     });
+    // Grass blades among the flowers: each row gets the blades that grow between it
+    // and the next row, so the grass sits in front of some flowers and behind others
+    for (let k = 0; k < rows.length; k++) {
+      const row = rows[k], d = row[0].d;
+      if (d < 0.3) continue;
+      const next = rows[k + 1] ? rows[k + 1][0].y : row[0].y + 4;
+      row.blades = [];
+      for (let x = 0; x < W; x++) {
+        if (r() < 0.45) continue;
+        const y = row[0].y + Math.floor(r() * Math.max(1, next - row[0].y));
+        row.blades.push({ x, y, h: Math.round(1 + r() * (1.5 + Math.min(d, 1) * 4)), c: GRASS[Math.floor(r() * GRASS.length)], p: r() * 6.28 });
+      }
+    }
+    // A little flock of birds that flies over now and then, in a loose V
+    birds = Array.from({ length: 7 }, (_, i) => {
+      const rank = Math.ceil(i / 2), side = i % 2 ? 1 : -1;
+      return { dx: -rank * 5 + Math.round((r() - 0.5) * 2), dy: side * rank * 2 + Math.round((r() - 0.5) * 2), p: r() * 6.28 };
+    });
     pollen = Array.from({ length: 16 }, () => ({ x: r() * W, y: horizon - 30 + r() * (H - horizon + 10), s: 0.5 + r(), p: r() * 6.28 }));
   }
 
-  // A cloud is a row of round puffs on a flat bottom, tallest in the middle
+  // A cloud is a heap of round puffs on a flat bottom: big ones along the base,
+  // smaller ones piled on top. Each puff is lit from the top left, so the cloud
+  // looks round and full, and each one can pop apart when the mouse touches it.
   function makeCloud(r) {
-    const w = Math.round(24 + r() * 30);
-    const h = Math.round(9 + r() * 6);
-    const n = 3 + Math.floor(r() * 3);
-    const base = h - 1;
-    const puffs = Array.from({ length: n }, (_, i) => {
-      const middle = 1 - Math.abs(i / (n - 1) - 0.5) * 1.3;
-      return { x: w * (0.14 + (0.72 * i) / (n - 1)) + (r() - 0.5) * 3, r: h * (0.42 + 0.55 * middle) * (0.85 + r() * 0.3) };
-    });
-    const pixels = [];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let edge = -1;
-        for (const p of puffs) edge = Math.max(edge, p.r - Math.hypot(x - p.x, (y - base) * 1.1));
-        if (edge + (bayer(x, y) - 0.5) * 1.2 <= 0) continue;
-        const shade = y / h + (bayer(x, y) - 0.5) * 0.2;
-        pixels.push([x, y, shade < 0.55 ? 0 : shade < 0.82 ? 1 : 2]);
+    const w = Math.round(44 + r() * 42);
+    const base = Math.round(15 + r() * 8);
+    const puffs = [];
+    const n = 4 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) {
+      const middle = 1 - Math.abs(i / (n - 1) - 0.5) * 1.4;
+      const rad = base * (0.34 + 0.32 * middle) * (0.85 + r() * 0.3);
+      puffs.push({ cx: w * (0.12 + (0.76 * i) / (n - 1)) + (r() - 0.5) * 3, cy: base - rad * 0.55, r: rad });
+    }
+    for (let i = 0; i < 2 + Math.floor(r() * 2); i++) {
+      const rad = base * (0.32 + r() * 0.16);
+      puffs.push({ cx: w * (0.3 + r() * 0.4), cy: base - rad * 1.25 - r() * 2, r: rad });
+    }
+    puffs.sort((a, b) => a.cy - b.cy);
+    for (const p of puffs) {
+      p.size = Math.ceil(p.r) * 2 + 3;
+      p.layer = document.createElement('canvas');
+      p.layer.width = p.layer.height = p.size;
+      p.pop = 0;
+    }
+    return { x: r() * W, y: Math.round(2 + r() * horizon * 0.38), w, base, sp: 0.45 + r() * 0.5, puffs, bits: [] };
+  }
+
+  function paintPuff(p, tones) {
+    const pc = p.layer.getContext('2d');
+    pc.clearRect(0, 0, p.size, p.size);
+    const o = Math.floor(p.size / 2);
+    for (let y = -o; y <= o; y++) {
+      for (let x = -o; x <= o; x++) {
+        const d = Math.hypot(x, y);
+        if (d + (bayer(x + 8, y + 8) - 0.5) * 0.9 > p.r) continue;
+        if (p.cy + y > p.flat) continue; // the flat bottom of the cloud
+        const shade = (y / p.r) * 0.75 + (x / p.r) * 0.22 + (d / p.r) * 0.2 + (bayer(x + 8, y + 8) - 0.5) * 0.3;
+        pc.fillStyle = css(shade < -0.45 ? tones[3] : shade < 0.12 ? tones[0] : shade < 0.5 ? tones[1] : tones[2]);
+        pc.fillRect(x + o, y + o, 1, 1);
       }
     }
-    const layer = document.createElement('canvas');
-    layer.width = w;
-    layer.height = h;
-    return { x: r() * W, y: Math.round(4 + r() * horizon * 0.42), w, sp: 0.6 + r() * 0.7, pixels, layer };
   }
 
   // Repaint the layers that only change when the light changes
@@ -247,16 +302,11 @@
     }
     sctx.putImageData(sky, 0, 0);
 
-    // Clouds
+    // Clouds: three tones from top to bottom, plus a bright highlight on the sunny side
     const tones = CLOUD.map(byLight);
-    for (const cloud of clouds) {
-      const cctx = cloud.layer.getContext('2d');
-      cctx.clearRect(0, 0, cloud.w, cloud.layer.height);
-      for (const [x, y, s] of cloud.pixels) {
-        cctx.fillStyle = css(tones[s]);
-        cctx.fillRect(x, y, 1, 1);
-      }
-    }
+    tones.push(mix(tones[0], [255, 255, 255], 0.55 * light.toDay + 0.2));
+    cloudTones = tones;
+    for (const cloud of clouds) for (const p of cloud.puffs) { p.flat = cloud.base; paintPuff(p, tones); }
 
     // Hills, field and the grassy path in front
     const lctx = landLayer.getContext('2d');
@@ -271,10 +321,42 @@
       land.data[i + 2] = c[2];
       land.data[i + 3] = 255;
     };
+    // Patchwork fields: stripes that run across each hill at a slant, with darker hedges between them
+    const farF = FAR_FIELDS.map(tint), nearF = NEAR_FIELDS.map(tint);
+    const hedgeFar = tint('#7fa982'), hedgeNear = tint('#4d8a3a');
+    const patch = (x, y, slant, width) => {
+      const u = (x + (y - horizon) * slant * 6) / width;
+      return { id: Math.floor(u), edge: u - Math.floor(u) < 0.07 };
+    };
     for (let x = 0; x < W; x++) {
-      for (let y = farHills[x]; y < horizon; y++) put(x, y, y === farHills[x] ? L.farHillTop : L.farHill);
-      for (let y = nearHills[x]; y < horizon; y++) put(x, y, y === nearHills[x] ? L.nearHillTop : L.nearHill);
+      for (let y = farHills[x]; y < horizon; y++) {
+        if (y === farHills[x]) { put(x, y, L.farHillTop); continue; }
+        const pz = patch(x, y, -patchSlant, 22);
+        put(x, y, pz.edge && bayer(x, y) < 0.7 ? hedgeFar : farF[((pz.id % farF.length) + farF.length) % farF.length]);
+      }
     }
+    const drawTree = (tr) => {
+      const pal = (tr.far ? TREE.far : TREE.near).map(tint);
+      const rr = tr.r, cy = tr.trunk ? tr.y - 1 : tr.y;
+      if (tr.trunk) for (let j = 0; j < 2; j++) put(tr.x, tr.y + j, tint(TREE.trunk));
+      for (let j = -Math.ceil(rr); j <= Math.ceil(rr * (tr.bush ? 0.6 : 1)); j++) {
+        for (let i = -Math.ceil(rr); i <= Math.ceil(rr); i++) {
+          const d = Math.hypot(i, j * (tr.bush ? 1.3 : 1));
+          if (d + (bayer(tr.x + i, cy + j) - 0.5) * 0.7 > rr) continue;
+          const sh = (i + j) / rr;
+          put(tr.x + i, cy + j, sh < -0.6 ? pal[1] : sh > 0.55 ? pal[2] : pal[0]);
+        }
+      }
+    };
+    for (const tr of trees) if (tr.far) drawTree(tr);
+    for (let x = 0; x < W; x++) {
+      for (let y = nearHills[x]; y < horizon; y++) {
+        if (y === nearHills[x]) { put(x, y, L.nearHillTop); continue; }
+        const pz = patch(x, y, patchSlant, 30);
+        put(x, y, pz.edge && bayer(x, y) < 0.75 ? hedgeNear : nearF[((pz.id % nearF.length) + nearF.length) % nearF.length]);
+      }
+    }
+    for (const tr of trees) if (!tr.far) drawTree(tr);
     const bands = [L.field1, L.field2, L.field3];
     for (let y = horizon; y < H; y++) {
       const v = ((y - horizon) / (H - horizon)) * 2;
@@ -323,16 +405,21 @@
       paintedAt = alt;
     }
 
-    // The name and intro line sit on the sky: dark ink by day, cream at night
+    // The name and intro line sit on the sky: black and deep blue by day,
+    // white and gold after sunset, always with a dark shadow so they stay easy to read
     const v = smooth(-2, 8, alt);
     if (Math.abs(v - heroLight) > 0.01) {
       heroLight = v;
-      const s = hero.style;
-      s.setProperty('--hero-ink', css(mix([246, 240, 222], [45, 41, 32], v)));
-      s.setProperty('--hero-muted', css(mix([218, 211, 190], [58, 52, 38], v)));
-      s.setProperty('--hero-accent', css(mix([255, 214, 92], [107, 74, 5], v)));
-      s.setProperty('--hero-mark', css(mix([255, 214, 92], [247, 221, 124], v), 0.35 + 0.65 * v));
-      s.setProperty('--hero-shadow', `rgba(0, 0, 0, ${(0.35 * (1 - v)).toFixed(2)})`);
+      const s = hero.style, n = 1 - v;
+      s.setProperty('--hero-ink', css(mix([255, 255, 255], [20, 20, 20], v)));
+      s.setProperty('--hero-muted', css(mix([255, 255, 255], [20, 20, 20], v)));
+      s.setProperty('--hero-accent', css(mix([255, 210, 77], [20, 51, 111], v)));
+      s.setProperty('--hero-mark', css(mix([242, 182, 48], [247, 211, 107], v), 0.55 + 0.45 * v));
+      s.setProperty('--hero-shadow', [
+        `0 0 2px rgba(0, 0, 0, ${(0.95 * n).toFixed(2)})`,
+        `0 2px ${(4 + 2 * n).toFixed(1)}px rgba(0, 0, 0, ${(0.4 + 0.4 * n).toFixed(2)})`,
+        `0 0 ${(14 + 12 * n).toFixed(1)}px rgba(0, 0, 0, ${(0.28 + 0.37 * n).toFixed(2)})`,
+      ].join(', '));
     }
 
     // Once the sun is well down, the rest of the page goes dark too
@@ -377,9 +464,9 @@
     }
     if (light.alt > -5) {
       const x = Math.round(W * 0.84);
-      const y = Math.round(horizon - 3 - (clamp(light.alt, -5, 45) / 45) * horizon * 0.8);
-      disc(x, y, 10, mix([255, 176, 112], [255, 240, 160], light.toDay), 0.45, 6.5);
-      disc(x, y, 5.5, mix([255, 157, 77], [255, 246, 196], light.toDay), 1);
+      const y = Math.round(horizon - 11 - (clamp(light.alt, -5, 45) / 45) * horizon * 0.75);
+      disc(x, y, 15, mix([255, 176, 112], [255, 240, 160], light.toDay), 0.45, 10);
+      disc(x, y, 8.5, mix([255, 157, 77], [255, 246, 196], light.toDay), 1);
     }
   }
 
@@ -387,7 +474,65 @@
     for (const c of clouds) {
       c.x += dt * (1 + w * 2.6) * c.sp;
       if (c.x > W + 2) c.x = -c.w - 2;
-      ctx.drawImage(c.layer, Math.round(c.x), c.y);
+      for (const p of c.puffs) {
+        // A popped puff swells out from the middle of the cloud, then settles back
+        p.pop = Math.max(0, p.pop - dt * 0.7);
+        const k = Math.sin(Math.min(1, p.pop) * Math.PI) * 0.9;
+        const ox = (p.cx - c.w / 2) / (c.w / 2), oy = -0.6;
+        const x = Math.round(c.x + p.cx - p.size / 2 + ox * k * p.r * 0.7);
+        const y = Math.round(c.y + p.cy - p.size / 2 + oy * k * p.r * 0.5);
+        ctx.globalAlpha = 1 - k * 0.25;
+        ctx.drawImage(p.layer, x, y);
+      }
+      ctx.globalAlpha = 1;
+      // Little wisps that puff out and fade away
+      for (const b of c.bits) {
+        b.t += dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.vx *= 1 - dt * 1.2;
+        b.vy *= 1 - dt * 1.2;
+      }
+      c.bits = c.bits.filter((b) => b.t < 1.6);
+      for (const b of c.bits) {
+        ctx.fillStyle = css(cloudTones ? cloudTones[b.tone] : [255, 255, 255], 1 - b.t / 1.6);
+        const rr = Math.max(1, Math.round(b.r * (1 - b.t / 2.2)));
+        for (let j = -rr; j <= rr; j++) for (let i = -rr; i <= rr; i++) if (i * i + j * j <= rr * rr + 1) ctx.fillRect(Math.round(c.x + b.x) + i, Math.round(c.y + b.y) + j, 1, 1);
+      }
+    }
+  }
+
+  // When the mouse brushes a cloud, the puffs it touches pop apart a little
+  function poke(mx, my) {
+    for (const c of clouds) {
+      if (mx < c.x - 6 || mx > c.x + c.w + 6 || my < c.y - 30 || my > c.y + c.base + 4) continue;
+      for (const p of c.puffs) {
+        if (p.pop > 0.25) continue;
+        if (Math.hypot(mx - (c.x + p.cx), my - (c.y + p.cy)) > p.r + 1) continue;
+        p.pop = 1;
+        for (let i = 0; i < 4; i++) {
+          const a = -Math.PI * (0.1 + Math.random() * 0.8) + (Math.random() < 0.3 ? Math.PI : 0);
+          const sp = 8 + Math.random() * 10;
+          c.bits.push({ x: p.cx + Math.cos(a) * p.r, y: p.cy + Math.sin(a) * p.r * 0.8, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6, r: 1 + Math.random() * 1.6, t: 0, tone: Math.random() < 0.5 ? 0 : 3 });
+        }
+      }
+    }
+  }
+
+  const BIRD_UP = [[-2, -2], [-1, -1], [0, 0], [1, -1], [2, -2]];
+  const BIRD_DOWN = [[-2, 1], [-1, 0], [0, 0], [1, 0], [2, 1]];
+  // Now and then a small flock of birds crosses the sky, then the sky is quiet again
+  function drawBirds(t) {
+    if (light.night > 0.6) return;
+    const speed = 14, cross = (W + 60) / speed, period = cross + 26;
+    const n = Math.floor((t + cross - 8) / period), ph = t + cross - 8 - n * period;
+    if (ph < 0 || ph > cross) return;
+    const fx = Math.round(ph * speed - 30), fy = Math.round(horizon * (0.16 + ((n * 0.618) % 1) * 0.2) + Math.sin(t * 0.4) * 2);
+    ctx.fillStyle = css(mix([30, 34, 58], [58, 64, 92], light.toDay), 0.85);
+    for (const b of birds) {
+      // wings up makes a "v", wings down makes a soft "^"
+      const x = fx + b.dx, y = fy + b.dy, up = Math.sin(t * 6 + b.p) > 0;
+      for (const [i, j] of up ? BIRD_UP : BIRD_DOWN) ctx.fillRect(x + i, y + j, 1, 1);
     }
   }
 
@@ -442,6 +587,19 @@
         const half = (HEADS[f.size].length - 1) / 2;
         ctx.drawImage(headLayers[f.size], f.x + Math.round(f.top) - half, f.y - f.len - half + droop);
       }
+      if (row.blades) drawBlades(row.blades, t, w);
+    }
+  }
+
+  function drawBlades(list, t, w) {
+    let last = null;
+    for (const b of list) {
+      const c = lit(b.c);
+      if (c !== last) { ctx.fillStyle = c; last = c; }
+      const lean = Math.round((Math.sin(t * 1.6 - b.x * 0.12 + b.p * 0.3) * 0.5 + w * 0.6) * (b.h / 4));
+      const low = Math.ceil(b.h / 2);
+      ctx.fillRect(b.x, b.y - low + 1, 1, low);
+      if (b.h > low) ctx.fillRect(b.x + lean, b.y - b.h + 1, 1, b.h - low);
     }
   }
 
@@ -945,6 +1103,7 @@
     ctx.drawImage(skyLayer, 0, 0);
     drawSkyLights(t);
     drawClouds(dt, w);
+    drawBirds(t);
     ctx.drawImage(landLayer, 0, 0);
     updateCat(dt);
     updateFly(dt);
@@ -1137,6 +1296,9 @@
   });
   hero.addEventListener('pointermove', (event) => {
     hero.style.cursor = !event.target.closest('a, button') && overCat(event) ? 'pointer' : '';
+    if (reduceMotion) return;
+    const box = canvas.getBoundingClientRect();
+    poke((event.clientX - box.left) / PX, (event.clientY - box.top) / PX);
   });
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
